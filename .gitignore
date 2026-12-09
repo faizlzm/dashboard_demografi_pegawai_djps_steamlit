@@ -1,0 +1,25 @@
+# Python
+__pycache__/
+*.py[cod]
+.ipynb_checkpoints/
+.pytest_cache/
+
+# Virtual environments
+.venv/
+.venv-*/
+
+# Local/tooling
+.commandcode/
+.DS_Store
+Thumbs.db
+
+# Data (jangan commit data pegawai mentah/hasil turunan)
+data/raw/*.xlsx
+data/raw/*.xls
+data/raw/~$*
+~$*
+data/processed/
+data/audit/
+
+# Streamlit secrets (jika nanti ada)
+.streamlit/secrets.toml
