@@ -60,13 +60,12 @@ def filters(d):
     return f
 
 st.sidebar.title('DIREKTORAT JENDERAL PRASARANA STRATEGIS')
-page=st.sidebar.radio('Navigasi',['Ringkasan eksekutif','Demografi pegawai','Kepegawaian & golongan','Unit kerja & satuan kerja','Kualitas data','Eksplorasi agregat'])
+page=st.sidebar.radio('Navigasi',['Overview Pegawai DJPS','Demografi pegawai','Kepegawaian & golongan','Unit kerja & satuan kerja','Kualitas data','Eksplorasi agregat'])
 with st.sidebar.expander('Sumber data',expanded='uploaded' not in st.session_state):
     uploaded=st.file_uploader('Unggah laporan pegawai (.xlsx)',type=['xlsx'],key='uploaded')
     local=sorted((ROOT/'data'/'raw').glob('*.xlsx'))
     path=st.selectbox('File lokal',local,format_func=lambda p:p.name) if local and uploaded is None else None
 st.title(page)
-st.caption('DIREKTORAT JENDERAL PRASARANA STRATEGIS · Dashboard demografi pegawai')
 if uploaded is None and path is None:
     st.info('Unggah laporan Excel melalui panel Sumber data, atau simpan file di folder data/raw.')
     st.stop()
@@ -81,7 +80,7 @@ if f.empty and page!='Kualitas data':
     st.warning('Tidak ada pegawai yang sesuai dengan kombinasi filter. Ubah atau reset filter.')
     st.stop()
 
-if page=='Ringkasan eksekutif':
+if page=='Overview Pegawai DJPS':
     a,b,c,e=st.columns(4)
     metric(a,'Total pegawai',len(f)); metric(b,'PNS',int(f.status.eq('PNS').sum())); metric(c,'PPPK',int(f.status.eq('PPPK').sum())); metric(e,'Unit / satker (indikatif)',f.satker.nunique(),'Kategori termasuk hasil ekstraksi belum tervalidasi.')
     a,b,c,e=st.columns(4)
