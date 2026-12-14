@@ -111,3 +111,21 @@ def test_chart_navigation(source):
             html=scroll_request_html(anchor,i)
             assert anchor in html and ready_id(i) in html and 'scrollIntoView' in html
         with pytest.raises(ValueError): select_chart(state,'not-a-chart')
+
+
+def test_demografi_menu_toggle():
+    from components.chart_navigation import TOP, toggle_demografi, select_chart, chart_anchor
+    for page in ['overview', 'quality', 'explorer']:
+        state = {'page': page, 'f_status': ['PNS'], 'f_kelompok_penempatan': ['Pusat'], 'theme_name': 'Biru Institusional'}
+        toggle_demografi(state)
+        assert state['page'] == 'demografi' and state['demografi_menu_open'] is True
+        assert state['chart_scroll_request'] == (TOP, 1)
+        toggle_demografi(state)
+        assert state['page'] == 'demografi' and state['demografi_menu_open'] is False
+        assert 'chart_scroll_request' not in state
+        toggle_demografi(state)
+        assert state['demografi_menu_open'] is True and state['chart_scroll_request'] == (TOP, 2)
+        select_chart(state, chart_anchor('pns'))
+        assert state['chart_scroll_request'] == (chart_anchor('pns'), 3)
+        assert state['f_status'] == ['PNS'] and state['f_kelompok_penempatan'] == ['Pusat']
+        assert state['theme_name'] == 'Biru Institusional'

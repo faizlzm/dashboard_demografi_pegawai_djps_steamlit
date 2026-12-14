@@ -1,3 +1,16 @@
+# V2.10 — Navigasi Langsung dan Kapitalisasi Judul
+
+- Klik tombol utama Demografi Pegawai dari halaman lain untuk membuka halaman dan submenu sekaligus. Klik lagi pada halaman Demografi untuk menutup submenu tanpa pindah halaman. Klik kembali untuk membuka. Tombol grafik tetap menuju grafik terkait. Navigasi tidak mengubah filter atau tema.
+- Judul grafik, judul kelompok, label sumbu dan label antarmuka terpilih memakai kapitalisasi judul. Kata penghubung seperti `dan` dan `menurut` tetap huruf kecil; PNS, PPPK, CPNS dan kode kategori tetap asli. Data, urutan LAKIN dan agregasi tidak berubah. Judul laporan ekspor mengikuti judul grafik bersama.
+- Patch dari V2.9: salin seluruh file dalam patch sesuai struktur folder. Tidak perlu install ulang dependencies atau Run All notebook. Restart Streamlit. Uji klik dropdown, submenu, filter dan ekspor di browser lokal.
+- Streamlit tidak tersedia di environment pengujian; uji state navigasi dilakukan sebagai unit test, bukan UAT browser Streamlit.
+
+# V2.9 — Filter Global terbuka
+
+- Semua kontrol Filter Global langsung tampil di sidebar; tidak ada expander untuk Profil demografi, Kepegawaian, atau Organisasi & wilayah. Pengelompokan menggunakan judul statis dan pemisah native.
+- Reset, state filter, cascading Kelompok penempatan → Unit Kerja / Satuan Kerja, dan konteks laporan tetap sama seperti V2.8. Navigasi, tema, dan sumber data tetap memakai dropdown.
+- Patch dari V2.8: cukup ganti `app.py`, lalu restart Streamlit. Tidak perlu instal ulang atau Run All notebook.
+
 # Dashboard Demografi Pegawai DJPS — V2.7
 
 Revisi brief mentor dan penyelarasan Laporan Kinerja Direktorat Jenderal Prasarana Strategis TA 2025 (LAKIN), khususnya Bab I bagian 1.3.2, Tabel 1.3–1.10 (halaman cetak 13–20, PDF 29–36). V2.4 dikembangkan langsung dari source V2.3; pipeline, pengurutan LAKIN, master, notebook dan ekspor dipertahankan. Aplikasi lokal, untuk penggunaan internal.
@@ -43,7 +56,7 @@ Revisi brief mentor dan penyelarasan Laporan Kinerja Direktorat Jenderal Prasara
 
 ## Setup Windows (PowerShell)
 
-1. Ekstrak ZIP ke folder baru, jangan menimpa instalasi sebelumnya. Buka folder dashboard_demografi_v2_7 di VS Code.
+1. Ekstrak ZIP ke folder baru, jangan menimpa instalasi sebelumnya. Buka folder dashboard_demografi_v2_9 di VS Code.
 2. Salin file Excel asli `laporan-pegawai-1795404093676.xlsx` ke `data/raw/`. Data mentah tidak disertakan dalam ZIP. Master satuan kerja sudah disertakan; tidak perlu menggantinya.
 3. Jalankan dari folder yang berisi app.py:
 

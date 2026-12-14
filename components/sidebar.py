@@ -1,6 +1,6 @@
 from pathlib import Path
 from base64 import b64encode
-from components.chart_navigation import CHART_GROUPS, TOP, chart_anchor, select_chart
+from components.chart_navigation import CHART_GROUPS, TOP, chart_anchor, select_chart, toggle_demografi
 import streamlit as st
 
 ASSETS = Path(__file__).resolve().parents[1] / "assets"
@@ -9,10 +9,10 @@ LOGO_PNG = ASSETS / "logo_kementerian_pu.png"
 PAGES={
  'overview':('Overview',':material/dashboard:','Ringkasan'),
  'demografi':('Demografi Pegawai',':material/groups:','Analisis SDM'),
- 'quality':('Kualitas Data',':material/fact_check:','Data & eksplorasi'),
- 'explorer':('Eksplorasi Agregat',':material/table_chart:','Data & eksplorasi'),
+ 'quality':('Kualitas Data',':material/fact_check:','Data & Eksplorasi'),
+ 'explorer':('Eksplorasi Agregat',':material/table_chart:','Data & Eksplorasi'),
 }
-GROUPS=[('Data & eksplorasi',':material/database:',['quality','explorer'])]
+GROUPS=[('Data & Eksplorasi',':material/database:',['quality','explorer'])]
 FILTER_KEYS=['status','gender','usia_kelompok','usia','pendidikan','golongan','jenis_jabatan','satker','kelompok_penempatan']
 
 def css(theme):
@@ -42,11 +42,16 @@ def brand():
 
 def go(page):
     st.session_state.page=page
+    st.session_state.demografi_menu_open = page == 'demografi'
     st.session_state.pop('chart_scroll_request',None)
 
 
 def go_chart(anchor):
     select_chart(st.session_state, anchor)
+
+
+def toggle_chart_menu():
+    toggle_demografi(st.session_state)
 
 
 def chart_nav_button(anchor, label):
@@ -65,10 +70,16 @@ def navigation():
         with st.container(key='nav_menu'):
             section_label('NAVIGASI')
             nav_button('overview')
-            # Show the same destinations on every page. Native callbacks preserve state.
-            with st.expander('Demografi Pegawai',icon=':material/groups:',expanded=st.session_state.page=='demografi'):
+            # Native button callback changes page and menu state in the same rerun.
+            is_active = st.session_state.page == 'demografi'
+            opened = st.session_state.get('demografi_menu_open', is_active)
+            st.button('Demografi Pegawai  ' + ('▾' if opened else '▸'),
+                      icon=':material/groups:', key='nav_demografi',
+                      type='primary' if is_active else 'secondary',
+                      use_container_width=True, on_click=toggle_chart_menu)
+            if opened:
                 with st.container(key='chart_nav_menu'):
-                    chart_nav_button(TOP, 'Awal halaman & unduhan')
+                    chart_nav_button(TOP, 'Awal Halaman & Unduhan')
                     for i,(group,items) in enumerate(CHART_GROUPS,1):
                         st.caption(f'{i:02d} · {group}')
                         for key,label in items:

@@ -110,3 +110,9 @@
 }
 /* Keep a target heading below Streamlit's top toolbar. */
 [id^="grafik-"], #demografi-pegawai { scroll-margin-top: 80px; }
+
+/* Scope the native Demografi dropdown parent border to its button. */
+[data-testid="stSidebar"] .st-key-nav_menu .st-key-nav_demografi button[kind="secondary"],
+[data-testid="stSidebar"] .st-key-nav_menu .st-key-nav_demografi button[data-testid="stBaseButton-secondary"] {
+  border-color: var(--djps-line);
+}

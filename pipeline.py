@@ -5,7 +5,7 @@ from reference import ROOT, MASTER, UNKNOWN, load_master, enrich
 
 REQUIRED=['NIP','JENIS KELAMIN','STATUS PEGAWAI','USIA','GOLONGAN','TINGKAT PENDIDIKAN','JENIS JABATAN','UNIT KERJA','JABATAN LENGKAP','PROPINSI']
 from lakin import EDU, AGE, PNS, PPPK, ORDER, ordered
-SAFE={'status':'Status kepegawaian','gender':'Jenis kelamin','usia_kelompok':'Kelompok usia','pendidikan':'Pendidikan','golongan':'Golongan','jenis_jabatan':'Kelompok jabatan','unit_induk':'Unit kerja induk','satker':'Unit Kerja / Satuan Kerja','provinsi_penempatan':'Wilayah penempatan','kelompok_penempatan':'Kelompok penempatan','status_validasi':'Validasi satuan kerja'}
+SAFE={'status':'Status Kepegawaian','gender':'Jenis Kelamin','usia_kelompok':'Kelompok Usia','pendidikan':'Pendidikan','golongan':'Golongan','jenis_jabatan':'Kelompok Jabatan','unit_induk':'Unit Kerja Induk','satker':'Unit Kerja / Satuan Kerja','provinsi_penempatan':'Wilayah Penempatan','kelompok_penempatan':'Kelompok Penempatan','status_validasi':'Validasi Satuan Kerja'}
 
 def read_raw(source):
     if isinstance(source,bytes): source=io.BytesIO(source)

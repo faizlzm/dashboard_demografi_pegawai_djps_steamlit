@@ -65,16 +65,16 @@ def report_figure(section,theme):
             vals=t[c].tolist(); f.add_trace(go.Bar(name=c,x=vals if horizontal else display_labels,y=display_labels if horizontal else vals,orientation='h' if horizontal else 'v',marker_color=cmap[c],customdata=labels,hovertemplate='%{customdata}<br>%{fullData.name}: %{x}<extra></extra>' if horizontal else '%{customdata}<br>%{fullData.name}: %{y}<extra></extra>',text=[str(x) if x and x >= max(t.Total)*.065 else '' for x in vals] if section.kind!='horizontal' else None,textposition='inside',insidetextanchor='middle',textangle=0))
         f.update_layout(barmode='group' if section.kind=='group' else 'stack')
         if horizontal:
-            f.update_yaxes(type='category',categoryorder='array',categoryarray=display_labels,autorange='reversed',automargin=True,gridcolor='rgba(0,0,0,0)'); f.update_xaxes(range=[0,max(t.Total)*1.28],title='Jumlah pegawai',gridcolor='#E2E8F0',tickformat=',d',nticks=5)
+            f.update_yaxes(type='category',categoryorder='array',categoryarray=display_labels,autorange='reversed',automargin=True,gridcolor='rgba(0,0,0,0)'); f.update_xaxes(range=[0,max(t.Total)*1.28],title='Jumlah Pegawai',gridcolor='#E2E8F0',tickformat=',d',nticks=5)
             for x,v in zip(display_labels,t.Total): f.add_annotation(x=int(v),y=x,text=str(v),showarrow=False,xanchor='left',xshift=5,font=dict(size=11,color=theme['navy']))
         else:
-            f.update_xaxes(type='category',categoryorder='array',categoryarray=labels,automargin=True); f.update_yaxes(title='Jumlah pegawai')
+            f.update_xaxes(type='category',categoryorder='array',categoryarray=labels,automargin=True); f.update_yaxes(title='Jumlah Pegawai')
             if section.kind=='stack':
                 for x,v in zip(labels,t.Total): f.add_annotation(x=x,y=int(v),text=str(v),showarrow=False,yshift=10,font=dict(size=11,color=theme['navy']))
                 f.update_yaxes(range=[0,max(t.Total)*1.17])
     else:
         f.add_trace(go.Bar(x=labels,y=t.Total.tolist(),marker_color=theme['primary'],text=t.Total.tolist(),textposition='outside',cliponaxis=False,hovertemplate='%{x}: %{y} pegawai<extra></extra>'))
-        f.update_xaxes(type='category',categoryorder='array',categoryarray=labels,automargin=True,tickangle=-15 if max(map(len,labels))>15 else 0); f.update_yaxes(range=[0,max(t.Total)*1.22],title='Jumlah pegawai')
+        f.update_xaxes(type='category',categoryorder='array',categoryarray=labels,automargin=True,tickangle=-15 if max(map(len,labels))>15 else 0); f.update_yaxes(range=[0,max(t.Total)*1.22],title='Jumlah Pegawai')
     # Keep actual space for axis titles, tick labels and legend.
     horizontal=section.kind=='horizontal'
     pie=section.kind=='donut'

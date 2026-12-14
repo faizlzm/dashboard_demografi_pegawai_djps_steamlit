@@ -2,22 +2,22 @@
 import json
 
 CHART_GROUPS = (
-    ('Komposisi dan organisasi', (
-        ('status', 'Status kepegawaian'),
-        ('gender', 'Komposisi jenis kelamin'),
-        ('unit', 'Distribusi menurut unit kerja induk'),
+    ('Komposisi dan Organisasi', (
+        ('status', 'Status Kepegawaian'),
+        ('gender', 'Komposisi Jenis Kelamin'),
+        ('unit', 'Distribusi menurut Unit Kerja Induk'),
         ('satker', 'Distribusi Unit Kerja / Satuan Kerja'),
     )),
-    ('Golongan dan kelompok jabatan', (
+    ('Golongan dan Kelompok Jabatan', (
         ('pns', 'Golongan PNS dan CPNS'),
-        ('jabatan', 'Kelompok jabatan'),
+        ('jabatan', 'Kelompok Jabatan'),
         ('pppk', 'Golongan PPPK'),
     )),
-    ('Pendidikan dan usia', (
-        ('usia_pendidikan', 'Pendidikan menurut kelompok usia'),
-        ('pendidikan', 'Jenjang pendidikan menurut jenis kelamin'),
-        ('usia', 'Kelompok usia menurut jenis kelamin'),
-        ('usia_status', 'Status kepegawaian menurut kelompok usia'),
+    ('Pendidikan dan Usia', (
+        ('usia_pendidikan', 'Pendidikan menurut Kelompok Usia'),
+        ('pendidikan', 'Jenjang Pendidikan menurut Jenis Kelamin'),
+        ('usia', 'Kelompok Usia menurut Jenis Kelamin'),
+        ('usia_status', 'Status Kepegawaian menurut Kelompok Usia'),
     )),
 )
 
@@ -30,7 +30,7 @@ TOP = 'demografi-pegawai'
 
 
 def chart_targets():
-    return {TOP: 'Awal halaman & unduhan', **{
+    return {TOP: 'Awal Halaman & Unduhan', **{
         chart_anchor(key): label for _, items in CHART_GROUPS for key, label in items
     }}
 
@@ -42,7 +42,17 @@ def select_chart(state, anchor):
     seq = int(state.get('chart_nav_seq', 0)) + 1
     state['chart_nav_seq'] = seq
     state['page'] = 'demografi'
+    state['demografi_menu_open'] = True
     state['chart_scroll_request'] = (anchor, seq)
+
+
+def toggle_demografi(state):
+    """Open the submenu and navigate to the report in a single click."""
+    if state.get('page') == 'demografi' and state.get('demografi_menu_open', True):
+        state['demografi_menu_open'] = False
+        state.pop('chart_scroll_request', None)
+    else:
+        select_chart(state, TOP)
 
 
 def ready_id(seq):
