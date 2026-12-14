@@ -1,0 +1,112 @@
+/* V2.7: native layout owns spacing, scrolling, wrapping, and responsive flow.
+   Scope only visual styles and button alignment. Do not override Streamlit
+   vertical blocks, element heights, sidebar padding, header position or gaps. */
+:root {
+  --djps-primary: __PRIMARY__;
+  --djps-navy: __NAVY__;
+  --djps-bg: __BACKGROUND__;
+  --djps-line: #e2e8f0;
+}
+[data-testid="stAppViewContainer"], [data-testid="stHeader"] {
+  background-color: var(--djps-bg);
+}
+[data-testid="stSidebar"] {
+  background-color: #fff;
+  border-right: 1px solid var(--djps-line);
+}
+[data-testid="stMain"] h1, [data-testid="stMain"] h2,
+[data-testid="stMain"] h3 { color: var(--djps-navy); }
+/* Self-contained brand card; no changes to Streamlit layout wrappers. */
+.djps-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 4px 2px 10px 2px;
+  width: 100%;
+  box-sizing: border-box;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+}
+.djps-brand img {
+  display: block;
+  flex: 0 0 54px;
+  width: 54px;
+  height: 54px;
+  object-fit: contain;
+  border-radius: 0 !important;
+}
+.djps-brand-copy { flex: 1 1 auto; min-width: 0; display:flex; flex-direction:column; justify-content:center; }
+.djps-brand-title {
+  color: var(--djps-navy);
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 21px;
+  overflow-wrap: anywhere;
+}
+.djps-brand-subtitle {
+  color: #526174;
+  font-size: 15px;
+  line-height: 18px;
+  margin-top: 1px;
+  overflow-wrap: normal;
+}
+/* Apply alignment only within the relevant button, never to wrapper blocks. */
+[data-testid="stSidebar"] .st-key-nav_menu [data-testid="stButton"] button,
+[data-testid="stSidebar"] .st-key-reset_filter button {
+  justify-content: flex-start !important;
+  text-align: left;
+  border-radius: 8px;
+}
+[data-testid="stSidebar"] .st-key-nav_menu [data-testid="stButton"] button > div,
+[data-testid="stSidebar"] .st-key-reset_filter button > div {
+  justify-content: flex-start !important;
+  text-align: left;
+}
+[data-testid="stSidebar"] .st-key-nav_menu button p,
+[data-testid="stSidebar"] .st-key-reset_filter button p {
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+[data-testid="stSidebar"] .st-key-nav_menu button[kind="primary"],
+[data-testid="stSidebar"] .st-key-nav_menu button[data-testid="stBaseButton-primary"] {
+  background-color: var(--djps-primary);
+  border-color: var(--djps-primary);
+  color: #fff;
+}
+[data-testid="stSidebar"] .st-key-nav_menu button[kind="primary"] p { color: inherit; }
+[data-testid="stSidebar"] .st-key-nav_menu button[kind="secondary"] {
+  background-color: #fff;
+  border-color: transparent;
+}
+[data-testid="stSidebar"] .st-key-nav_menu button[kind="secondary"]:hover {
+  background-color: #f1f5f9;
+  border-color: var(--djps-line);
+}
+[data-testid="stSidebar"] .st-key-nav_menu button:focus-visible,
+[data-testid="stSidebar"] .st-key-reset_filter button:focus-visible {
+  outline: 2px solid var(--djps-primary);
+  outline-offset: 2px;
+}
+[data-testid="stMetricValue"] { color: var(--djps-navy); }
+[data-testid="stMetricLabel"] p { white-space: normal; overflow-wrap: anywhere; }
+
+/* Style only actual chart-navigation buttons, not Streamlit layout wrappers. */
+[data-testid="stSidebar"] .st-key-chart_nav_menu button {
+  min-height: 32px;
+  padding: 4px 8px 4px 12px;
+  border-left: 2px solid var(--djps-line) !important;
+  border-radius: 0 5px 5px 0 !important;
+}
+[data-testid="stSidebar"] .st-key-chart_nav_menu button p {
+  font-size: 13px;
+  line-height: 1.35;
+  overflow-wrap: break-word;
+}
+[data-testid="stSidebar"] .st-key-chart_nav_menu button:hover {
+  border-left-color: var(--djps-primary) !important;
+  color: var(--djps-primary);
+}
+/* Keep a target heading below Streamlit's top toolbar. */
+[id^="grafik-"], #demografi-pegawai { scroll-margin-top: 80px; }

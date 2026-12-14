@@ -1,108 +1,77 @@
-"""Shared data preparation for notebook and Streamlit. No personal IDs in output."""
-from __future__ import annotations
-import re
+from pathlib import Path
+import io, json, re
 import pandas as pd
-from reference import enrich
+from reference import ROOT, MASTER, UNKNOWN, load_master, enrich
 
-UNKNOWN = 'Tidak diketahui'
-FIELDS = {'NIP':'id','STATUS PEGAWAI':'status','JENIS KELAMIN':'gender','USIA':'usia','GOLONGAN':'golongan','TINGKAT PENDIDIKAN':'pendidikan_asli','JENIS JABATAN':'jabatan','UNIT KERJA':'unit','JABATAN LENGKAP':'jabatan_lengkap'}
-DIMENSIONS = ['status','gender','usia','golongan','pendidikan_asli','jabatan','unit','jabatan_lengkap']
-EDU = ['Di bawah SM/D-3','SM/D-3','S1/D4','S2','S3',UNKNOWN]
-GENDER = ['Laki-laki','Perempuan',UNKNOWN]
-STATUS = ['PNS','PPPK',UNKNOWN]
-LABELS = {'status':'Status kepegawaian','gender':'Jenis kelamin','usia':'Usia','kelompok_usia':'Kelompok usia','golongan':'Golongan','pendidikan':'Pendidikan','pendidikan_asli':'Pendidikan asli','jabatan':'Jenis jabatan','unit':'Unit kerja induk','satker':'Unit / satuan kerja'}
-LABELS.update({'provinsi_administratif':'Provinsi tercatat pada sumber','provinsi_penempatan':'Provinsi penempatan terverifikasi','status_satker':'Status validasi satker','status_lokasi':'Status validasi lokasi','indikasi_wilayah':'Indikasi wilayah (belum tentu lokasi fisik)'})
-SAFE = ['status','gender','usia','kelompok_usia','golongan','pendidikan','pendidikan_asli','jabatan','unit','satker','provinsi_administratif','provinsi_penempatan','status_satker','status_lokasi','indikasi_wilayah']
+REQUIRED=['NIP','JENIS KELAMIN','STATUS PEGAWAI','USIA','GOLONGAN','TINGKAT PENDIDIKAN','JENIS JABATAN','UNIT KERJA','JABATAN LENGKAP','PROPINSI']
+from lakin import EDU, AGE, PNS, PPPK, ORDER, ordered
+SAFE={'status':'Status kepegawaian','gender':'Jenis kelamin','usia_kelompok':'Kelompok usia','pendidikan':'Pendidikan','golongan':'Golongan','jenis_jabatan':'Kelompok jabatan','unit_induk':'Unit kerja induk','satker':'Unit Kerja / Satuan Kerja','provinsi_penempatan':'Wilayah penempatan','kelompok_penempatan':'Kelompok penempatan','status_validasi':'Validasi satuan kerja'}
+
+def read_raw(source):
+    if isinstance(source,bytes): source=io.BytesIO(source)
+    with pd.ExcelFile(source,engine='openpyxl') as f:
+        preview=pd.read_excel(f,header=None,nrows=30,dtype=str)
+        header=next((i for i,row in preview.iterrows() if set(REQUIRED).issubset({str(v).strip().upper() for v in row})),None)
+        if header is None: raise ValueError('Header dengan atribut wajib tidak ditemukan pada 30 baris pertama.')
+        d=pd.read_excel(f,header=header,dtype=str)
+    d.columns=d.columns.str.strip().str.upper()
+    d=d.dropna(how='all').reset_index(drop=True)
+    return d,int(header)+1
 
 def clean_text(s):
-    return s.astype('string').str.replace(r'\s+', ' ', regex=True).str.strip().replace('',pd.NA)
+    return s.astype('string').str.replace(r'\s+',' ',regex=True).str.strip().replace('',pd.NA)
 
-def read_source(source):
-    probe = pd.read_excel(source, header=None, nrows=20, dtype=str)
-    header = next((i for i,row in probe.iterrows() if {'NIP','STATUS PEGAWAI','USIA'}.issubset({str(v).strip().upper() for v in row})),None)
-    if header is None: raise ValueError('Header NIP, STATUS PEGAWAI dan USIA tidak ditemukan pada 20 baris pertama.')
-    if hasattr(source,'seek'): source.seek(0)
-    raw = pd.read_excel(source,header=header,dtype=str)
-    raw.columns = [str(c).strip().upper() for c in raw.columns]
-    return raw.dropna(how='all'), header+1
+def prepare(source, master=MASTER):
+    raw,header=read_raw(source)
+    r=raw.copy()
+    for c in r.columns: r[c]=clean_text(r[c])
+    nip=r.NIP
+    valid=nip.str.fullmatch(r'\d{18}').fillna(False)
+    candidate=r.loc[valid].copy()
+    groups=candidate.groupby('NIP',sort=False)
+    repeated=groups.size().loc[lambda s:s>1].index
+    variation=groups.nunique(dropna=False)
+    conflict_cols=[c for c in REQUIRED if c!='NIP']
+    conflicts=variation.index[variation[conflict_cols].gt(1).any(axis=1)]
+    unique=candidate.loc[~candidate.NIP.isin(conflicts)].drop_duplicates('NIP').reset_index(drop=True)
+    d=pd.DataFrame({'status':unique['STATUS PEGAWAI'].str.upper(),'gender':unique['JENIS KELAMIN'].str.capitalize(),'usia':pd.to_numeric(unique.USIA,errors='coerce'),'golongan':unique.GOLONGAN,'pendidikan_asli':unique['TINGKAT PENDIDIKAN'],'jenis_jabatan':unique['JENIS JABATAN'].str.title(),'unit_induk':unique['UNIT KERJA'],'jabatan_lengkap':unique['JABATAN LENGKAP'],'provinsi_sumber':unique.PROPINSI})
+    d.gender=d.gender.replace({'Laki-Laki':'Laki-laki'})
+    d.usia=d.usia.where(d.usia.between(15,84))
+    d['usia_kelompok']=d.usia.map(lambda v: ('15–20' if v <= 20 else f'{(int(v)-1)//5*5+1}–{(int(v)-1)//5*5+5}') if pd.notna(v) else UNKNOWN)
+    d['pendidikan']=d.pendidikan_asli.str.upper().replace({'SD':'Di bawah D3','SLTP':'Di bawah D3','SLTA':'Di bawah D3'})
+    for c in d.columns:
+        if c!='usia': d[c]=d[c].fillna(UNKNOWN)
+    m=load_master(master)
+    d=enrich(d,m).drop(columns=['jabatan_lengkap'])
+    q={'baris_mentah':len(raw),'kolom':len(raw.columns),'header_baris':header,'nip_kosong':int(nip.isna().sum()),'nip_invalid':int((~valid & nip.notna()).sum()),'nip_unik':int(candidate.NIP.nunique()),'duplikat_tambahan':int(len(candidate)-candidate.NIP.nunique()),'nip_berulang':len(repeated),'nip_konflik':len(conflicts),'baris_konflik':int(candidate.NIP.isin(conflicts).sum()),'pegawai_analisis':len(d),'pendidikan_kosong_unik':int(d.pendidikan_asli.eq(UNKNOWN).sum()),'riwayat_tersedia_pendidikan_kosong':int((unique['TINGKAT PENDIDIKAN'].isna() & unique.get('RIWAYAT PENDIDIKAN',pd.Series(pd.NA,index=unique.index)).notna()).sum()),'satker_terverifikasi':int(d.status_validasi.eq('Terverifikasi').sum()),'lokasi_terverifikasi':int(d.lokasi_valid.sum())}
+    completeness=pd.DataFrame({'Atribut':raw.columns,'Kosong':r.isna().sum().values,'Kelengkapan (%)':(100*r.notna().mean()).round(2).values}).sort_values('Kelengkapan (%)')
+    dup=pd.DataFrame({'Atribut':variation.columns,'NIP berulang dengan nilai berbeda':variation.loc[repeated].gt(1).sum().values}).sort_values('NIP berulang dengan nilai berbeda',ascending=False)
+    satker=d.groupby(['unit_induk','satker','status_validasi','provinsi_penempatan','indikasi_wilayah'],dropna=False).size().reset_index(name='Jumlah')
+    audit={'kelengkapan':completeness,'duplikat_per_atribut':dup,'audit_satker':satker,'provinsi_sumber':counts(d,'provinsi_sumber')}
+    validate(d,q)
+    return d,q,audit
 
-def prepare(source, master=None):
-    raw, header = read_source(source)
-    missing = set(FIELDS)-set(raw.columns)
-    if missing: raise ValueError('Kolom wajib tidak tersedia: '+', '.join(sorted(missing)))
-    x = raw[list(FIELDS)].rename(columns=FIELDS).copy()
-    x['provinsi_administratif']=raw['PROPINSI'] if 'PROPINSI' in raw else pd.NA
-    for c in x: x[c]=clean_text(x[c])
-    x['id']=x['id'].str.replace(r'\s+','',regex=True)
-    x['status']=x['status'].str.upper()
-    x['gender']=x['gender'].str.lower().map({'laki-laki':'Laki-laki','perempuan':'Perempuan'})
-    x['pendidikan_asli']=x['pendidikan_asli'].str.upper()
-    x['jabatan']=x['jabatan'].str.upper()
-    x['usia']=pd.to_numeric(x['usia'],errors='coerce')
-    bad_age=x['usia'].notna() & ~x['usia'].between(15,80)
-    x.loc[bad_age,'usia']=float('nan')
-    x['usia']=x['usia'].where(x['usia'].mod(1).eq(0))
-    invalid_age=int(x['usia'].isna().sum())
-    invalid_id=x['id'].isna()
-    valid=x.loc[~invalid_id].copy()
-    # A conflicting duplicate is quarantined rather than arbitrarily choosing a row.
-    conflicts=valid.groupby('id')[DIMENSIONS+['provinsi_administratif']].nunique(dropna=False).gt(1).any(axis=1)
-    conflict_ids=conflicts[conflicts].index
-    eligible=valid.loc[~valid['id'].isin(conflict_ids)]
-    d=eligible.drop_duplicates('id').copy()
-    quality={'baris_mentah':len(raw),'kolom':len(raw.columns),'header_baris':header,'nip_kosong':int(invalid_id.sum()),'nip_unik':int(valid['id'].nunique()),'duplikat_tambahan':int(valid['id'].duplicated().sum()),'nip_konflik':len(conflict_ids),'baris_konflik':int(valid['id'].isin(conflict_ids).sum()),'usia_tidak_valid_atau_kosong':invalid_age,'pegawai_analisis':len(d)}
-    quality['kelengkapan']=pd.DataFrame({'Atribut':list(LABELS.get(c,c) for c in DIMENSIONS),'Kosong / tidak valid':[int(x[c].isna().sum()) for c in DIMENSIONS]})
-    quality['kelengkapan']['Lengkap (%)']=(1-quality['kelengkapan']['Kosong / tidak valid']/max(len(raw),1))*100
-    for c in ['status','gender','golongan','pendidikan_asli','jabatan','unit']: d[c]=d[c].fillna(UNKNOWN)
-    def edu(v):
-        if v in ['SD','SLTP','SLTA','SMP','SMA','SMK','D1','D2','D-1','D-2']: return EDU[0]
-        if v in ['D3','D-3','SM/D-3']: return EDU[1]
-        if v in ['S1','D4','D-4','S1/D4']: return 'S1/D4'
-        if v in ['S2','S3']: return v
-        return UNKNOWN if v==UNKNOWN else 'Lainnya: '+v
-    d['pendidikan']=d['pendidikan_asli'].map(edu)
-    # Explicit bins are left-inclusive: 20–24, 25–29, etc.
-    d['kelompok_usia']=d['usia'].map(lambda a: f'{int(a)//5*5}–{int(a)//5*5+4}' if pd.notna(a) else UNKNOWN)
-    sat=d['jabatan_lengkap'].str.extract(r'(?:^|,\s*)((?:Satuan Kerja )?Pelaksanaan Prasarana Strategis [^,]+)',expand=False).str.strip()
-    sat=sat.str.replace(r'^Pelaksanaan Prasarana Strategis ', 'Satuan Kerja Pelaksanaan Prasarana Strategis ',regex=True)
-    d['satker']=sat.fillna(d['unit'])
-    quality['satker_ekstraksi']=int(sat.notna().sum())
-    quality['golongan_tidak_sesuai']=int((~d.apply(lambda r: bool(re.fullmatch(r'(?:I|II|III|IV)/[a-e]',r.golongan)) if r.status=='PNS' else bool(re.fullmatch(r'[IVX]+',r.golongan)) if r.status=='PPPK' else False,axis=1)).sum()) if len(d) else 0
-    # Count non-identical source fields among repeated identities; never export IDs.
-    repeated=valid.loc[valid['id'].duplicated(keep=False),'id']
-    aux=raw.loc[raw.index.isin(valid.index)].copy()
-    aux['_id_audit']=valid['id']
-    aux=aux[aux['_id_audit'].isin(repeated)]
-    quality['duplikat_per_atribut']=pd.DataFrame([{'Atribut':c,'NIP berulang dengan nilai berbeda':int(aux.groupby('_id_audit')[c].nunique(dropna=False).gt(1).sum())} for c in raw.columns if c not in ['NIP']])
-    quality['duplikat_per_atribut']=quality['duplikat_per_atribut'].query('`NIP berulang dengan nilai berbeda` > 0').reset_index(drop=True)
-    quality['pendidikan_kosong_unik']=int(d.pendidikan.eq(UNKNOWN).sum())
-    quality['pendidikan_kosong_dengan_riwayat']=int(raw.loc[d.index[d.pendidikan.eq(UNKNOWN)],'RIWAYAT PENDIDIKAN'].fillna('').str.strip().ne('').sum()) if 'RIWAYAT PENDIDIKAN' in raw else 0
-    d['provinsi_administratif']=d['provinsi_administratif'].fillna(UNKNOWN)
-    quality['provinsi_sumber']=d['provinsi_administratif'].value_counts().rename_axis('Provinsi tercatat').reset_index(name='Jumlah')
-    assert d['id'].is_unique
-    assert len(d)==quality['nip_unik']-quality['nip_konflik']
-    d,quality['audit_satker']=enrich(d,master)
-    quality['satker_terverifikasi']=int(d.status_satker.eq('Terverifikasi').sum())
-    quality['lokasi_terverifikasi']=int(d.status_lokasi.eq('Terverifikasi').sum())
-    return d[SAFE].reset_index(drop=True),quality
+def counts(d,col,order=None):
+    t=d[col].value_counts(dropna=False).rename_axis(col).reset_index(name='Jumlah')
+    seq=ordered(t[col].tolist(),order if order is not None else ORDER.get(col))
+    return t.set_index(col).reindex(seq).reset_index()
 
-def order_values(values, field):
-    vals=list(dict.fromkeys(str(v) for v in values if pd.notna(v)))
-    preferred={'status':STATUS,'gender':GENDER,'pendidikan':EDU}.get(field,[])
-    roman={'I':1,'II':2,'III':3,'IV':4,'V':5,'VI':6,'VII':7,'VIII':8,'IX':9,'X':10,'XI':11,'XII':12,'XIII':13,'XIV':14,'XV':15,'XVI':16,'XVII':17}
-    if field=='golongan': return sorted(vals,key=lambda v:(roman.get(v.split('/')[0],999),v))
-    if field=='kelompok_usia': return sorted(vals,key=lambda v:int(v.split('–')[0]) if v.split('–')[0].isdigit() else 999)
-    return [v for v in preferred if v in vals]+sorted(set(vals)-set(preferred))
+def matrix(d,row,col,row_order=None,col_order=None):
+    if row==col: raise ValueError('Pilih dua dimensi berbeda.')
+    t=pd.crosstab(d[row],d[col]); t=t.reindex(index=ordered(t.index.tolist(),row_order if row_order is not None else ORDER.get(row)),columns=ordered(t.columns.tolist(),col_order if col_order is not None else ORDER.get(col)),fill_value=0)
+    t['Total']=t.sum(axis=1); t.loc['Total']=t.sum(axis=0)
+    return t
 
-def counts(d, field, split=None):
-    keys=[field]+([split] if split else [])
-    a=d.groupby(keys,dropna=False).size().rename('Jumlah').reset_index()
-    a['Persentase']=a['Jumlah']/max(len(d),1)*100
-    return a
+def validate(d,q):
+    assert len(d)==q['pegawai_analisis']
+    assert len(d)==q['nip_unik']-q['nip_konflik']
+    for c in SAFE: assert counts(d,c).Jumlah.sum()==len(d),c
+    assert matrix(d,'status','gender').loc['Total','Total']==len(d)
+    assert q['lokasi_terverifikasi']==int(d.lokasi_valid.sum())
 
-def matrix(d, row, col):
-    if d.empty: return pd.DataFrame(columns=[row,'Total'])
-    m=pd.crosstab(d[row],d[col]).reindex(index=order_values(d[row],row),columns=order_values(d[col],col),fill_value=0)
-    m['Total']=m.sum(axis=1)
-    m.loc['Total keseluruhan']=m.sum(axis=0)
-    return m.reset_index().rename_axis(None,axis=1)
+def export(d,q,audit,root=ROOT):
+    for folder in ['processed','audit']: (root/'data'/folder).mkdir(parents=True,exist_ok=True)
+    for name,c in [('status','status'),('gender','gender'),('kelompok_usia','usia_kelompok'),('pendidikan','pendidikan'),('jabatan','jenis_jabatan'),('satker','satker')]:
+        counts(d,c).to_csv(root/'data/processed'/f'agregat_{name}.csv',index=False,encoding='utf-8-sig')
+    for name,t in audit.items(): t.to_csv(root/'data/audit'/f'{name}.csv',index=False,encoding='utf-8-sig')
+    (root/'data/audit/validation_report.json').write_text(json.dumps(q,indent=2,ensure_ascii=False),encoding='utf-8')

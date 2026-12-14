@@ -1,24 +1,44 @@
-"""Reference enrichment: never promote inferred locations to verified ones."""
 from pathlib import Path
+import re
 import pandas as pd
-UNKNOWN='Tidak diketahui'
-MASTER=Path(__file__).resolve().parent/'data/reference/master_satuan_kerja.csv'
-COLS=['unit_induk','nama_satker','kode_satker','provinsi_penempatan','status_validasi','sumber_validasi','indikasi_wilayah']
 
-def enrich(d, master=None):
-    if master is None:
-        master=pd.read_csv(MASTER,dtype=str,keep_default_na=False) if MASTER.exists() else pd.DataFrame(columns=COLS)
-    missing=set(COLS)-set(master.columns)
-    if missing: raise ValueError('Kolom master tidak lengkap: '+', '.join(sorted(missing)))
-    m=master[COLS].fillna('').astype(str).apply(lambda s:s.str.strip())
-    if m.duplicated(['unit_induk','nama_satker']).any(): raise ValueError('Kunci unit induk dan nama satker pada master harus unik.')
-    m=m.rename(columns={'unit_induk':'unit','nama_satker':'satker'})
-    z=d.merge(m,on=['unit','satker'],how='left',validate='many_to_one',indicator=True)
-    verified=z['_merge'].eq('both') & z.status_validasi.eq('Terverifikasi') & z.sumber_validasi.fillna('').str.strip().ne('')
-    z['status_satker']='Belum diverifikasi';z.loc[z['_merge'].eq('left_only'),'status_satker']='Belum dipetakan';z.loc[verified,'status_satker']='Terverifikasi'
-    loc=verified & z.provinsi_penempatan.fillna('').str.strip().ne('')
-    z['provinsi_penempatan']=z.provinsi_penempatan.where(loc,UNKNOWN)
-    z['status_lokasi']=loc.map({True:'Terverifikasi',False:'Belum terverifikasi'})
-    z['indikasi_wilayah']=z.indikasi_wilayah.fillna('')
-    audit=z.groupby(['unit','satker','status_satker','indikasi_wilayah'],dropna=False).size().rename('Jumlah').reset_index()
-    return z.drop(columns=['_merge','status_validasi','sumber_validasi','kode_satker']),audit
+ROOT = Path(__file__).resolve().parent
+MASTER = ROOT / 'data/reference/master_satuan_kerja.csv'
+UNKNOWN = 'Tidak diketahui'
+
+def norm(value):
+    return re.sub(r'\s+', ' ', str(value)).strip().casefold()
+
+def load_master(source=MASTER):
+    m = pd.read_csv(source, dtype=str, keep_default_na=False, encoding='utf-8-sig')
+    cols = ['unit_induk','nama_satker','kode_satker','provinsi_penempatan','status_validasi','sumber_validasi','indikasi_wilayah']
+    if not set(cols).issubset(m.columns):
+        raise ValueError('Kolom master satuan kerja tidak lengkap.')
+    m = m[cols].apply(lambda s: s.str.strip())
+    keys = list(zip(m.unit_induk.map(norm),m.nama_satker.map(norm)))
+    if len(keys) != len(set(keys)) or any(not a or not b for a,b in keys):
+        raise ValueError('Master satuan kerja memiliki kunci kosong atau berulang.')
+    return m
+
+def enrich(d, m):
+    lookup = {(norm(r.unit_induk), norm(r.nama_satker)):r for r in m.itertuples(index=False)}
+    aliases = {}
+    for r in m.itertuples(index=False):
+        name = r.nama_satker
+        if name.startswith('Satuan Kerja Pelaksanaan Prasarana Strategis '):
+            aliases[(norm(r.unit_induk),norm(name.removeprefix('Satuan Kerja ')))] = name
+    result=[]
+    for unit, job in zip(d.unit_induk,d.jabatan_lengkap):
+        parts = [norm(s) for s in str(job).split(',')]
+        matches = {aliases[(norm(unit),p)] for p in parts if (norm(unit),p) in aliases}
+        if len(matches)==1:
+            satker=next(iter(matches)); basis='Ekstraksi jabatan + master'
+        elif len(matches)>1 or any('pelaksanaan prasarana strategis' in p for p in parts):
+            satker='Belum terpetakan'; basis='Perlu pemeriksaan jabatan'
+        else:
+            satker=unit; basis='Unit kerja sumber'
+        row=lookup.get((norm(unit),norm(satker)))
+        confirmed=bool(row and norm(row.status_validasi)=='terverifikasi' and row.sumber_validasi)
+        loc=bool(confirmed and row.provinsi_penempatan)
+        result.append({'satker':satker,'basis_satker':basis,'status_validasi':'Terverifikasi' if confirmed else 'Belum diverifikasi','provinsi_penempatan':row.provinsi_penempatan if loc else 'Belum diverifikasi','indikasi_wilayah':row.indikasi_wilayah if row else UNKNOWN,'lokasi_valid':loc,'kelompok_penempatan':'Pusat' if row and row.provinsi_penempatan=='Pusat (Jakarta)' and loc else 'Daerah (indikatif)' if satker.startswith('Satuan Kerja Pelaksanaan') else 'Belum diketahui'})
+    return pd.concat([d.reset_index(drop=True),pd.DataFrame(result,index=range(len(d)),columns=['satker','basis_satker','status_validasi','provinsi_penempatan','indikasi_wilayah','lokasi_valid','kelompok_penempatan'])],axis=1)

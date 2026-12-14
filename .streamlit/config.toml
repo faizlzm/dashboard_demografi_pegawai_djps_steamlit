@@ -5,5 +5,9 @@ backgroundColor = "#F5F7FA"
 secondaryBackgroundColor = "#FFFFFF"
 textColor = "#172B4D"
 font = "sans serif"
+[server]
+address = "127.0.0.1"
+[client]
+showErrorDetails = "none"
 [browser]
 gatherUsageStats = false

@@ -1,183 +1,187 @@
 from pathlib import Path
-from io import BytesIO
+import io
 import pandas as pd
 import streamlit as st
-from pipeline import prepare,counts,matrix,order_values,LABELS,UNKNOWN
-from charts import bar,donut
-from reference import MASTER
+from pipeline import ROOT, MASTER, SAFE, AGE, PNS, PPPK, counts, matrix, prepare
+from charts import report_figure
+from reporting import build_report
+from themes import THEMES, DEFAULT
+from lakin import ORDER, ordered
+from exporters import make_export
+from components.chart_navigation import chart_anchor, ready_id, scroll_request_html
+from streamlit.components.v1 import html as component_html
+from components.sidebar import css, navigation, PAGES, reset_filters, active_count, LOGO_PNG, section_label
 
-st.set_page_config(page_title='Demografi Pegawai DJPS',layout='wide')
-ROOT=Path(__file__).resolve().parent
-st.markdown('''<style>
-.block-container {max-width: 1600px;padding-top: 1rem;padding-bottom:3rem;}
-[data-testid="stMetric"] {background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:9px 14px;}
-[data-testid="stSidebar"] {border-right:1px solid #e2e8f0;}
-[data-testid="stMetricValue"] {font-weight:700;}
-[data-testid="stMetricValue"] > div {font-size:1.8rem;}
-h1 {font-size:2.25rem;}
-h2 {font-size:1.35rem;}
-[data-testid="stSidebar"] .block-container {padding-top:1rem;}
-</style>''',unsafe_allow_html=True)
+st.set_page_config(page_title='Dashboard Demografi · Ditjen PS',page_icon=str(LOGO_PNG),layout='wide',initial_sidebar_state='expanded')
+theme_name=st.session_state.get('theme_name',DEFAULT)
+css(THEMES[theme_name])
+page=navigation()
+scroll_request=st.session_state.pop('chart_scroll_request',None)
+with st.sidebar:
+    section_label('PREFERENSI')
+    with st.expander('Tema warna',icon=':material/palette:',expanded=False):
+        st.selectbox('Pilih tema',list(THEMES),key='theme_name',label_visibility='collapsed')
+theme=THEMES[st.session_state.theme_name]
 
-@st.cache_data(show_spinner='Memvalidasi data pegawai…')
-def load(payload, master_payload):
-    master=pd.read_csv(BytesIO(master_payload),dtype=str,keep_default_na=False)
-    return prepare(BytesIO(payload),master)
+@st.cache_data(show_spinner=False)
+def cached_prepare(excel_bytes, master_bytes):
+    return prepare(excel_bytes,io.BytesIO(master_bytes))
 
-def fmt(n): return f'{n:,}'.replace(',','.')
-def pct(n,total): return f'{100*n/max(total,1):.1f}%'.replace('.',',')
-def metric(col,label,n,help_text=None): col.metric(label,fmt(n),help=help_text)
+def number(v): return f'{v:,}'.replace(',','.')
+def decimal(v): return f'{v:.1f}'.replace('.',',') if pd.notna(v) else '—'
+def download(t,label,key,index=False):
+    st.download_button(label,t.to_csv(index=index).encode('utf-8-sig'),file_name=key+'.csv',mime='text/csv',key='dl_'+key,icon=':material/download:')
 
-def plot(fig,key): st.plotly_chart(fig,use_container_width=True,key=key,config={'displaylogo':False,'responsive':True})
+def table(t,key,index=False):
+    st.dataframe(t,use_container_width=True,hide_index=not index)
+    download(t,'Unduh CSV',key,index)
 
-def table(t,key):
-    st.dataframe(t,hide_index=True,use_container_width=True)
-    st.download_button('Unduh tabel CSV',t.to_csv(index=False).encode('utf-8-sig'),f'{key}.csv','text/csv',key='dl_'+key)
+def chart(f,key):
+    return st.plotly_chart(f,use_container_width=True,key=key,config={'displaylogo':False,'responsive':True,'displayModeBar':False},theme=None)
 
-def filters(d):
-    f=d.copy()
-    with st.sidebar:
-        st.subheader('Filter global')
-        if st.button('Reset semua filter',use_container_width=True):
-            for k in list(st.session_state):
-                if k.startswith('f_'): del st.session_state[k]
-            st.rerun()
-        # Independent options avoid invalid widget state across reruns.
-        for field in ['status','gender','unit','satker','pendidikan','jabatan','golongan','kelompok_usia','status_satker','provinsi_penempatan']:
-            opts=order_values(f[field] if field=='satker' else d[field],field)
-            key='f_'+field
-            if key in st.session_state:
-                valid_selection=[v for v in st.session_state[key] if v in opts]
-                if valid_selection!=st.session_state[key]: st.session_state[key]=valid_selection
-            chosen=st.multiselect(LABELS[field],opts,key='f_'+field,placeholder='Semua')
-            if chosen: f=f[f[field].isin(chosen)]
-        ages=d.usia.dropna()
-        if not ages.empty and ages.min()<ages.max():
-            lo,hi=int(ages.min()),int(ages.max())
-            interval=st.slider('Rentang usia',lo,hi,(lo,hi),key='f_usia')
-            if interval!=(lo,hi): f=f[f.usia.between(*interval)]
-        st.caption(f'{fmt(len(f))} dari {fmt(len(d))} pegawai')
-    return f
+with st.sidebar:
+    section_label('PENGATURAN DATA')
+    with st.expander('Sumber data',icon=':material/folder_open:',expanded=False):
+        files=sorted((ROOT/'data/raw').glob('*.xlsx'))
+        files=[f for f in files if not f.name.startswith('~$')]
+        choice=st.selectbox('File lokal', [None]+files,format_func=lambda f:f.name if f else 'Pilih file…',index=1 if files else 0)
+        upload=st.file_uploader('Atau unggah Excel',type=['xlsx'])
+        if upload or choice: st.caption('Sumber aktif: '+(upload.name if upload else choice.name))
+        st.caption('Master: data/reference/master_satuan_kerja.csv')
+    source=upload.getvalue() if upload else choice.read_bytes() if choice else None
 
-st.sidebar.title('DIREKTORAT JENDERAL PRASARANA STRATEGIS')
-page=st.sidebar.radio('Navigasi',['Overview Pegawai DJPS','Demografi pegawai','Kepegawaian & golongan','Unit kerja & satuan kerja','Kualitas data','Eksplorasi agregat'])
-with st.sidebar.expander('Sumber data',expanded='uploaded' not in st.session_state):
-    uploaded=st.file_uploader('Unggah laporan pegawai (.xlsx)',type=['xlsx'],key='uploaded')
-    local=sorted((ROOT/'data'/'raw').glob('*.xlsx'))
-    path=st.selectbox('File lokal',local,format_func=lambda p:p.name) if local and uploaded is None else None
-st.title(page)
-if uploaded is None and path is None:
-    st.info('Unggah laporan Excel melalui panel Sumber data, atau simpan file di folder data/raw.')
+if source is None:
+    st.title('Dashboard Demografi Pegawai')
+    st.info('Buka Sumber data pada sidebar, lalu unggah Excel atau pilih file dalam data/raw/.')
     st.stop()
-try: d,q=load(uploaded.getvalue() if uploaded else path.read_bytes(),MASTER.read_bytes())
+try:
+    with st.spinner('Memproses data pegawai…'):
+        d,q,audit=cached_prepare(source,MASTER.read_bytes())
 except Exception as e:
-    st.error(f'Gagal memproses sumber data: {type(e).__name__}. Pastikan format dan kolom sesuai README.')
-    st.stop()
-if q['nip_konflik'] or q['nip_kosong']: st.warning('Sebagian baris dikarantina karena identitas kosong atau konflik. Lihat Kualitas data.')
-f=filters(d)
-st.caption(f'Konteks filter: {fmt(len(f))} / {fmt(len(d))} pegawai unik · Usia mengikuti snapshot Excel · Internal')
-if f.empty and page!='Kualitas data':
-    st.warning('Tidak ada pegawai yang sesuai dengan kombinasi filter. Ubah atau reset filter.')
-    st.stop()
+    st.error('Data tidak dapat diproses. Periksa format Excel dan master satuan kerja.'); st.caption(type(e).__name__); st.stop()
+if d.empty:
+    st.warning('Tidak ada pegawai yang lolos validasi sumber.'); st.stop()
 
-if page=='Overview Pegawai DJPS':
-    a,b,c,e=st.columns(4)
-    metric(a,'Total pegawai',len(f)); metric(b,'PNS',int(f.status.eq('PNS').sum())); metric(c,'PPPK',int(f.status.eq('PPPK').sum())); metric(e,'Unit / satker (indikatif)',f.satker.nunique(),'Kategori termasuk hasil ekstraksi belum tervalidasi.')
-    a,b,c,e=st.columns(4)
-    metric(a,'Laki-laki',int(f.gender.eq('Laki-laki').sum())); metric(b,'Perempuan',int(f.gender.eq('Perempuan').sum())); c.metric('Rata-rata usia',f'{f.usia.mean():.1f}'.replace('.',',')+' th' if f.usia.notna().any() else '—'); e.metric('Pendidikan tercatat',pct(int(f.pendidikan.ne(UNKNOWN).sum()),len(f)))
-    a,b=st.columns([1.2,1])
-    with a:
-        with st.container(border=True):
-            st.subheader('Status kepegawaian')
-            st.caption('Pilih batang untuk memfilter berdasarkan status.')
-            event=st.plotly_chart(bar(f,'status','gender'),use_container_width=True,key='status_selection',on_select='rerun',selection_mode='points',config={'displaylogo':False})
-            selected=list(dict.fromkeys(p.get('x') for p in event.selection.points if p.get('x') in f.status.unique()))
-            if selected:
-                def apply_status(): st.session_state['f_status']=selected
-                st.button('Terapkan pilihan chart',on_click=apply_status,key='apply_status')
-    with b:
-        with st.container(border=True):
-            st.subheader('Komposisi jenis kelamin');plot(donut(f),'overview_gender')
-    a,b=st.columns(2)
-    with a:
-        with st.container(border=True): st.subheader('Distribusi kelompok usia');plot(bar(f,'kelompok_usia'),'overview_age')
-    with b:
-        with st.container(border=True): st.subheader('Distribusi pendidikan');plot(bar(f,'pendidikan',horizontal=True),'overview_edu')
-    st.subheader('Jenis jabatan');table(matrix(f,'jabatan','gender'),'jabatan_ringkasan')
-    st.subheader('Insight eksekutif')
-    for field in ['status','kelompok_usia','pendidikan','satker']:
-        s=f[field].value_counts(); st.write(f'**{LABELS[field]} terbanyak:** {s.index[0]} — {fmt(int(s.iloc[0]))} pegawai ({pct(s.iloc[0],len(f))}).')
-elif page=='Demografi pegawai':
-    a,b,c,e=st.columns(4)
-    for col,label,val in zip([a,b,c,e],['Rata-rata usia','Median usia','Usia minimum','Usia maksimum'],[f.usia.mean(),f.usia.median(),f.usia.min(),f.usia.max()]): col.metric(label,'—' if pd.isna(val) else f'{val:.1f}'.replace('.',',')+' th')
-    a,b=st.columns(2)
-    with a: st.subheader('Usia');plot(bar(f,'kelompok_usia'),'demo_age')
-    with b: st.subheader('Jenis kelamin');plot(donut(f),'demo_gender')
-    st.subheader('Pendidikan menurut kelompok usia')
-    mode=st.radio('Satuan',['Jumlah','Persentase dalam kelompok'],horizontal=True,key='edu_mode')
-    plot(bar(f,'kelompok_usia','pendidikan',percent=mode!='Jumlah',height=420),'edu_age')
-    a,b=st.columns(2)
-    with a: st.subheader('Usia menurut status');plot(bar(f,'kelompok_usia','status'),'age_status')
-    with b: st.subheader('Pendidikan menurut status');plot(bar(f,'pendidikan','status',horizontal=True),'edu_status')
-    st.subheader('Pendidikan × usia');table(matrix(f,'kelompok_usia','pendidikan'),'usia_pendidikan')
-elif page=='Kepegawaian & golongan':
-    st.subheader('Status kepegawaian × jenis kelamin');plot(bar(f,'status','gender'),'job_status')
-    order=st.radio('Urutan golongan',['Hierarki','Jumlah terbesar'],horizontal=True)
-    for status in ['PNS','PPPK']:
-        sub=f[f.status.eq(status)]
-        st.subheader(f'Golongan {status} · {fmt(len(sub))} pegawai')
-        if sub.empty: st.info('Tidak ada pegawai pada kategori ini.');continue
-        a,b=st.columns([1.3,1])
-        with a: plot(bar(sub,'golongan','gender',ranked=order!='Hierarki'),'rank_'+status)
-        with b: table(matrix(sub,'golongan','gender'),'matrix_'+status)
-    st.subheader('Jenis jabatan');table(matrix(f,'jabatan','gender'),'job_matrix')
-elif page=='Unit kerja & satuan kerja':
-    st.caption('Satuan kerja wilayah diturunkan dari JABATAN LENGKAP; status validasi mengikuti master referensi.')
-    st.write(f"**Satker terverifikasi:** {fmt(int(f.status_satker.eq('Terverifikasi').sum()))} dari {fmt(len(f))} pegawai. **Lokasi terverifikasi:** {fmt(int(f.status_lokasi.eq('Terverifikasi').sum()))}.")
-    top=st.selectbox('Jumlah unit pada grafik',[5,10,20,'Semua'],index=1)
-    search=st.text_input('Cari unit / satuan kerja')
-    u=f[f.satker.str.contains(search,case=False,regex=False)] if search else f
-    if u.empty: st.info('Unit tidak ditemukan.');st.stop()
-    names=u.satker.value_counts().head(top if isinstance(top,int) else len(u)).index
-    plot(bar(u[u.satker.isin(names)],'satker','status',horizontal=True,ranked=True,height=max(350,40*len(names)+80)),'units')
-    st.subheader('Matriks seluruh unit hasil pencarian');table(matrix(u,'satker','status'),'unit_matrix')
-    unit=st.selectbox('Drill-down profil unit',order_values(u.satker,'satker'))
-    sub=u[u.satker.eq(unit)]
-    st.metric('Total pegawai unit',fmt(len(sub)))
-    a,b=st.columns(2)
-    with a: plot(bar(sub,'kelompok_usia','status'),'unit_age')
-    with b: plot(bar(sub,'pendidikan',horizontal=True),'unit_edu')
-    table(matrix(sub,'jabatan','gender'),'unit_job')
-elif page=='Kualitas data':
-    st.info('Audit berikut berlaku pada seluruh sumber Excel sebelum filter demografi.')
-    a,b,c,e=st.columns(4)
-    metric(a,'Baris sumber',q['baris_mentah']);metric(b,'Duplikat tambahan',q['duplikat_tambahan']);metric(c,'NIP konflik',q['nip_konflik']);metric(e,'Pegawai analisis',q['pegawai_analisis'])
-    st.write(f"Header: baris {q['header_baris']} · {q['kolom']} kolom · {q['nip_kosong']} NIP kosong · {q['usia_tidak_valid_atau_kosong']} usia kosong/tidak valid · {q['golongan_tidak_sesuai']} golongan tidak sesuai pola · {q['satker_ekstraksi']} penempatan diekstraksi.")
-    st.subheader('Kelengkapan atribut analisis');table(q['kelengkapan'],'kelengkapan')
-    st.caption('Kelengkapan dihitung pada baris mentah setelah standardisasi dasar. Bukan skor kesiapan komposit.')
-    st.subheader('Lima temuan dan tindak lanjut')
-    issues=pd.DataFrame([
-        ['Header Excel',f"Baris {q['header_baris']}",'Otomatis','Deteksi header setiap unggahan'],
-        ['Duplikasi NIP',fmt(q['duplikat_tambahan']),'Ditangani analitis','Validasi riwayat pada sistem sumber'],
-        ['Pendidikan kosong',fmt(q['pendidikan_kosong_unik']),'Perlu verifikasi' if q['pendidikan_kosong_unik'] else 'Lengkap','Periksa riwayat dan ijazah'],
-        ['Satuan kerja',f"{fmt(q['satker_terverifikasi'])}/{fmt(len(d))}",'Perlu verifikasi' if q['satker_terverifikasi']<len(d) else 'Terverifikasi','Lengkapi master satuan kerja'],
-        ['Lokasi penempatan',f"{fmt(q['lokasi_terverifikasi'])}/{fmt(len(d))}",'Perlu verifikasi' if q['lokasi_terverifikasi']<len(d) else 'Terverifikasi','Validasi penempatan melalui master'],
-    ],columns=['Temuan','Kondisi','Status','Tindak lanjut'])
-    table(issues,'tindak_lanjut')
-    st.subheader('Audit duplikasi per atribut');table(q['duplikat_per_atribut'],'audit_duplikasi')
-    st.caption('Hanya jumlah NIP berulang; tidak ada NIP, alamat, atau nilai atribut pribadi.')
-    st.write(f"Pendidikan kosong dengan riwayat pendidikan pada baris terpilih: {q['pendidikan_kosong_dengan_riwayat']}. Riwayat tidak dipakai untuk imputasi otomatis.")
-    st.subheader('Master satuan kerja dan validasi lokasi');table(q['audit_satker'],'audit_satker')
-    st.download_button('Unduh master referensi untuk diverifikasi',MASTER.read_bytes(),'master_satuan_kerja.csv','text/csv')
-    st.subheader('Provinsi yang tercatat pada sumber');table(q['provinsi_sumber'],'provinsi_sumber')
-    st.caption('Provinsi pada sumber tidak dianggap sebagai lokasi penempatan. Indikasi wilayah dari nama satker bukan bukti lokasi fisik.')
-    st.subheader('Aturan validasi');st.markdown('NIP identik dan atribut analitis konsisten dihitung sekali. NIP kosong dan konflik dikarantina. Usia di luar 15–80 atau bukan bilangan bulat ditandai tidak valid. Pendidikan tidak diketahui dipertahankan. Data mentah tidak diubah.')
+# Widget state is independent from navigation. Clear stale selections before rendering widgets.
+def multi(label,col,base=None):
+    base=d if base is None else base
+    options=ordered(base[col].dropna().unique().tolist(),PNS+PPPK if col=='golongan' else ORDER.get(col))
+    key='f_'+col
+    if key in st.session_state:
+        old=st.session_state[key]; clean=[v for v in old if v in options]
+        if old!=clean: st.session_state[key]=clean
+    return st.multiselect(label,options,key=key,placeholder='Semua')
 
-else:
-    st.subheader('Eksplorasi tabulasi silang')
-    st.caption('Hanya tabel agregat; tidak ada NIP, nama, alamat atau tanggal lahir. Gunakan di lingkungan internal berizin.')
-    dims=['status','gender','kelompok_usia','golongan','pendidikan','jabatan','unit','satker']
-    a,b=st.columns(2)
-    row=a.selectbox('Dimensi baris',dims,format_func=lambda v:LABELS[v])
-    col=b.selectbox('Dimensi kolom',[v for v in dims if v!=row],format_func=lambda v:LABELS[v])
-    table(matrix(f,row,col),'explorer')
+with st.sidebar:
+    section_label('FILTER GLOBAL')
+    st.button('Reset semua filter',icon=':material/restart_alt:',key='reset_filter',on_click=reset_filters,use_container_width=True)
+    with st.expander('Profil demografi',icon=':material/tune:',expanded=False):
+        status=multi('Status kepegawaian','status'); gender=multi('Jenis kelamin','gender'); agegroup=multi('Kelompok usia','usia_kelompok'); edu=multi('Pendidikan','pendidikan')
+        valid_age=d.usia.dropna(); age_range=None
+        if not valid_age.empty and valid_age.min()!=valid_age.max():
+            age_default=(int(valid_age.min()),int(valid_age.max())); st.session_state.age_default=age_default
+            if 'f_usia' in st.session_state and not all(age_default[0]<=x<=age_default[1] for x in st.session_state.f_usia): st.session_state.pop('f_usia')
+            age_range=st.slider('Rentang usia',*age_default,value=age_default,key='f_usia')
+    with st.expander('Kepegawaian',icon=':material/badge:',expanded=False):
+        # Keep PNS and PPPK rank choices visible so impossible combinations produce an explicit empty state.
+        grade=multi('Golongan','golongan'); job=multi('Jenis jabatan','jenis_jabatan')
+    with st.expander('Organisasi & wilayah',icon=':material/account_tree:',expanded=False):
+        group=multi('Kelompok penempatan','kelompok_penempatan')
+        base=d[d.kelompok_penempatan.isin(group)] if group else d
+        satker=multi('Unit Kerja / Satuan Kerja','satker',base)
+
+f=d.copy()
+for col in ['status','gender','usia_kelompok','pendidikan','golongan','jenis_jabatan','satker','kelompok_penempatan']:
+    v=st.session_state.get('f_'+col,[])
+    if v: f=f[f[col].isin(v)]
+if age_range is not None and tuple(age_range)!=tuple(st.session_state.age_default): f=f[f.usia.between(*age_range)]
+with st.sidebar:
+    with st.container(border=True,key='filter_summary'):
+        st.markdown(f'**{number(len(f))} / {number(len(d))} pegawai**')
+        st.caption(f'{active_count()} filter aktif')
+label,_,groupname=PAGES[page]
+st.title(label, anchor="demografi-pegawai" if page=="demografi" else None)
+st.caption('Direktorat Jenderal Prasarana Strategis · '+('Audit seluruh sumber' if page=='quality' else f'{number(len(f))} dari {number(len(d))} pegawai unik · {active_count()} filter aktif'))
+if page!='quality' and f.empty:
+    st.warning('Tidak ada pegawai yang cocok dengan kombinasi filter. Gunakan Reset semua filter.'); st.stop()
+
+def metrics(items,n=4):
+    for start in range(0,len(items),n):
+        batch=items[start:start+n]
+        cols=st.columns(len(batch))
+        for c,(name,value) in zip(cols,batch): c.metric(name,value,border=True)
+
+if page=='overview':
+    items=[('Total pegawai',number(len(f))),('PNS',number(int(f.status.eq('PNS').sum()))),('PPPK',number(int(f.status.eq('PPPK').sum()))),('Unit Kerja / Satuan Kerja',number(f.satker.nunique())),('Laki-laki',number(int(f.gender.eq('Laki-laki').sum()))),('Perempuan',number(int(f.gender.eq('Perempuan').sum()))),('Rata-rata usia',decimal(f.usia.mean())+' th')]
+    if f.status.eq('CPNS').any(): items.insert(3,('CPNS',number(int(f.status.eq('CPNS').sum()))))
+    with st.container(border=True):
+        metrics(items)
+        st.subheader('Insight Eksekutif')
+        insights=[]
+        for col in ['status','gender','usia_kelompok','pendidikan','jenis_jabatan','satker']:
+            t=counts(f,col); top=t[t.Jumlah.eq(t.Jumlah.max())]; names=', '.join(top[col].astype(str)); n=int(top.Jumlah.iloc[0])
+            share=decimal(100*n/len(f))
+            sentence=(f'Kategori terbanyak: {names} sebanyak {number(n)} pegawai ({share}%).' if len(top)==1 else f'Kategori dengan jumlah terbanyak yang sama: {names} — masing-masing {number(n)} pegawai ({share}%).')
+            insights.append((SAFE[col],sentence))
+        for start in range(0,len(insights),2):
+            cols=st.columns(2,gap='medium')
+            for c,(title,text) in zip(cols,insights[start:start+2]):
+                with c.container(border=True):
+                    st.markdown(f'**{title}**')
+                    st.write(text)
+        st.caption('Buka Demografi Pegawai untuk grafik, tabel, dan laporan unduhan.')
+elif page=='demografi':
+    sections=build_report(f)
+    if scroll_request:
+        component_html(scroll_request_html(*scroll_request), height=0, width=0, scrolling=False)
+    metrics([('Total pegawai',number(len(f))),('Unit Kerja / Satuan Kerja',number(f.satker.nunique())),('Rata-rata usia',decimal(f.usia.mean())+' th'),('Median usia',decimal(f.usia.median())+' th')])
+    with st.container(border=True):
+        st.subheader('Unduh laporan Demografi Pegawai')
+        st.caption('Mencakup seluruh grafik dan tabel dari hasil filter saat ini. PDF berpaginasi; PNG berupa satu gambar laporan panjang; XLSX berisi tabulasi per sheet.')
+        fmt=st.selectbox('Format',['PDF','PNG','XLSX'],key='export_format')
+        filters=[]
+        for col in ['status','gender','usia_kelompok','pendidikan','golongan','jenis_jabatan','satker','kelompok_penempatan']:
+            vals=st.session_state.get('f_'+col,[])
+            if vals: filters.append(SAFE[col]+': '+', '.join(map(str,vals)))
+        if age_range is not None and tuple(age_range)!=tuple(st.session_state.age_default): filters.append('Rentang usia: '+str(age_range[0])+'–'+str(age_range[1]))
+        from hashlib import sha256
+        source_name=upload.name if upload else choice.name
+        context='; '.join(filters) or 'Semua pegawai'
+        signature=(sha256(source+MASTER.read_bytes()).hexdigest(),source_name,tuple(filters),theme_name,fmt)
+        if st.button('Siapkan unduhan',icon=':material/download:',key='prepare_report',type='primary'):
+            try:
+                with st.spinner('Membuat laporan…'):
+                    payload=make_export(sections,fmt,theme,source_name,context,len(f))
+                st.session_state.report_payload=(signature,payload)
+            except Exception as e: st.error('Laporan tidak dapat dibuat: '+str(e))
+        cached=st.session_state.get('report_payload')
+        if cached and cached[0]==signature:
+            mime={'PDF':'application/pdf','PNG':'image/png','XLSX':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}[fmt]
+            st.download_button('Unduh '+fmt,cached[1],file_name='demografi_pegawai.'+fmt.lower(),mime=mime,icon=':material/download:')
+    group=None
+    for sec in sections:
+        if group!=sec.group:
+            group=sec.group; st.header(group)
+        with st.container(border=True):
+            st.subheader(sec.title, anchor=chart_anchor(sec.key))
+            if sec.note: st.caption(sec.note)
+            chart(report_figure(sec,theme),'report_'+sec.key)
+            st.dataframe(sec.table.reset_index(),use_container_width=True,hide_index=True,height=min(550,40+35*len(sec.table)))
+            st.caption('Total: '+number(sec.total)+' pegawai')
+    if scroll_request:
+        st.html(f'<span id="{ready_id(scroll_request[1])}" hidden></span>')
+elif page=='quality':
+    st.info('Audit memakai seluruh sumber, tidak dipengaruhi filter global.')
+    metrics([('Baris sumber',number(q['baris_mentah'])),('Duplikat tambahan',number(q['duplikat_tambahan'])),('NIP konflik',number(q['nip_konflik'])),('Pegawai analisis',number(q['pegawai_analisis'])),('Pendidikan kosong',number(q['pendidikan_kosong_unik'])),('NIP kosong / invalid',number(q['nip_kosong']+q['nip_invalid'])),('Satuan kerja terkonfirmasi',number(q['satker_terverifikasi'])),('Lokasi terkonfirmasi',number(q['lokasi_terverifikasi']))])
+    st.subheader('Indikator kesiapan data')
+    for title,value in [('Kelengkapan NIP',100*(1-q['nip_kosong']/q['baris_mentah'])),('Keunikan NIP pada sumber',100*q['nip_unik']/q['baris_mentah']),('Kelengkapan pendidikan',100*(1-q['pendidikan_kosong_unik']/len(d))),('Cakupan validasi satker',100*q['satker_terverifikasi']/len(d)),('Cakupan validasi wilayah',100*q['lokasi_terverifikasi']/len(d))]:
+        st.progress(min(1.,max(0.,value/100)),text=f'{title} sebanyak {decimal(value)}%')
+    st.caption('Belum diverifikasi bukan berarti salah. Pendidikan kosong perlu verifikasi riwayat pendidikan; tidak diimputasi.')
+    for k,title in [('kelengkapan','Kelengkapan atribut sumber'),('duplikat_per_atribut','Audit perbedaan atribut pada NIP berulang'),('audit_satker','Master & status validasi satker'),('provinsi_sumber','Provinsi dari sistem sumber (bukan lokasi penempatan)')]:
+        with st.expander(title,expanded=k=='audit_satker'): table(audit[k],'audit_'+k)
+    st.download_button('Unduh master satuan kerja',MASTER.read_bytes(),'master_satuan_kerja.csv','text/csv',icon=':material/download:')
+elif page=='explorer':
+    st.subheader('Tabulasi silang dinamis'); c1,c2=st.columns(2)
+    row=c1.selectbox('Dimensi baris',list(SAFE),format_func=lambda x:SAFE[x]); col=c2.selectbox('Dimensi kolom',[x for x in SAFE if x!=row],format_func=lambda x:SAFE[x])
+    table(matrix(f,row,col),'eksplorasi_agregat',True)
+    st.caption('Hanya data agregat. NIP, nama, alamat, serta data pribadi tidak ditampilkan atau diekspor.')
