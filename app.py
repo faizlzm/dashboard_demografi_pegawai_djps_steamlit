@@ -12,7 +12,7 @@ from components.chart_navigation import chart_anchor, ready_id, scroll_request_h
 from streamlit.components.v1 import html as component_html
 from components.sidebar import css, navigation, PAGES, reset_filters, active_count, LOGO_PNG, section_label
 
-st.set_page_config(page_title='Dashboard Demografi · Ditjen PS',page_icon=str(LOGO_PNG),layout='wide',initial_sidebar_state='expanded')
+st.set_page_config(page_title='Dashboard Demografi Ditjen PS',page_icon=str(LOGO_PNG),layout='wide',initial_sidebar_state='expanded')
 theme_name=st.session_state.get('theme_name',DEFAULT)
 css(THEMES[theme_name])
 page=navigation()
